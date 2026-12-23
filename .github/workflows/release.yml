@@ -113,6 +113,8 @@ jobs:
       run: |
         VERSION=${GITHUB_REF#refs/tags/}
         VERSION_NO_V=${VERSION#v}
+        # Release candidates keep their notes under [Unreleased].
+        case "$VERSION_NO_V" in *-*) VERSION_NO_V=Unreleased ;; esac
         awk "/## \[$VERSION_NO_V\]/{flag=1; print; next} /## \[/{if(flag) exit} flag" CHANGELOG.md > RELEASE_NOTES.md
 
     - name: Create Release
@@ -120,3 +122,4 @@ jobs:
       with:
         files: artifacts/**/*
         body_path: app/RELEASE_NOTES.md
+        prerelease: ${{ contains(github.ref_name, '-') }}
