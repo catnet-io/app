@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, KeyboardEvent } from 'react';
 import { StartScan, StopScan, ParseRange, ExportResults, GetLocalIPRange, Ping, ReverseDNS, ScanPorts } from '../../wailsjs/go/main/App';
 import { EventsOn, EventsOff } from '../../wailsjs/runtime/runtime';
 import { Play, Square, Terminal, Download, Search } from 'lucide-react';
-import nyanImg from '../assets/nyan.png';
+import logoImg from '../assets/logo.png';
 import { results, profile } from '../../wailsjs/go/models';
 
 export function ScannerView() {
@@ -198,7 +198,7 @@ export function ScannerView() {
     <div className="scanner-view" style={{ position: 'relative' }}>
       <div className="glass-panel header">
         <div className="header-title">
-          <img src={nyanImg} alt="logo" style={{ height: '54px', width: '108px', objectFit: 'cover', objectPosition: 'center', marginRight: '8px', borderRadius: '6px', border: '1px solid rgba(102, 252, 241, 0.3)' }} />
+          <img src={logoImg} alt="CatNet logo" style={{ height: '54px', width: '54px', marginRight: '8px', borderRadius: '6px', border: '1px solid rgba(102, 252, 241, 0.3)' }} />
           <div style={{ display: 'flex', flexDirection: 'column', lineHeight: '1.1', justifyContent: 'center' }}>
             <span>CATNET</span>
             <span>SCANNER</span>
@@ -241,7 +241,7 @@ export function ScannerView() {
       {isScanning && (
         <div className="progress-container" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
           <div className="progress-bar" style={{ width: `${progress * 100}%` }}>
-            <img src={nyanImg} alt="nyan" className="nyan-cat-img" />
+            <img src={logoImg} alt="" className="progress-logo" />
           </div>
         </div>
       )}
