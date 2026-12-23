@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Export JSON handler for historical scan reports in `HistoryView`.
 
 ### Changed
+- CI: jobs run with the minimum token permissions, tools are pinned to exact versions, and unformatted code or a drop below the minimum test coverage fails the build.
+- Releases: a tag is refused when it is not SemVer, is not on `main`, or has no changelog section.
+- Release builds use the Wails version from `go.mod` and no longer check out the engine source.
 - Replaced the previous cat artwork with the CatNet lynx logo in the application icon, scanner header, and progress bar.
 - Clarified cross-platform (Desktop & Mobile) scope in `AGENTS.md` and `README.md`.
 
