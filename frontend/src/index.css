@@ -304,12 +304,11 @@ body {
   margin-right: 8px;
 }
 
-/* Progress Bar Nyan Cat */
+/* Progress Bar */
 .progress-container {
   height: 16px;
   background: rgba(0, 0, 0, 0.5);
   border-radius: 8px;
-  overflow: hidden;
   margin-top: 8px;
   border: 1px solid var(--panel-border);
   position: relative;
@@ -317,9 +316,10 @@ body {
 
 .progress-bar {
   height: 100%;
-  background: linear-gradient(90deg, red, orange, yellow, green, blue, indigo, violet);
+  background: linear-gradient(90deg, #2ee6e0, #5b8def, #a855f7, #2ee6e0);
   background-size: 200% 100%;
-  animation: rainbow 2s linear infinite;
+  border-radius: 8px;
+  animation: progress-flow 2s linear infinite;
   transition: width 0.3s ease;
   position: relative;
   display: flex;
@@ -327,15 +327,17 @@ body {
   justify-content: flex-end;
 }
 
-.nyan-cat-img {
+.progress-logo {
   height: 28px;
+  width: 28px;
+  border-radius: 50%;
   flex-shrink: 0;
   margin-right: -14px; /* Let it pop over the edge slightly */
   animation: float 0.4s infinite alternate;
   filter: drop-shadow(0 0 5px rgba(255,255,255,0.5));
 }
 
-@keyframes rainbow {
+@keyframes progress-flow {
   0% { background-position: 100% 0; }
   100% { background-position: 0 0; }
 }

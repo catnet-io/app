@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Export JSON handler for historical scan reports in `HistoryView`.
 
 ### Changed
+- Replaced the previous cat artwork with the CatNet lynx logo in the application icon, scanner header, and progress bar.
 - Clarified cross-platform (Desktop & Mobile) scope in `AGENTS.md` and `README.md`.
 
 ### Fixed
