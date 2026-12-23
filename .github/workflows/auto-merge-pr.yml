@@ -12,12 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     if: github.actor != 'github-actions[bot]'
     permissions:
-      contents: write
+      contents: read
       pull-requests: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Create Pull Request
@@ -31,7 +32,7 @@ jobs:
             --body "Automated PR by github-actions[bot]." || \
             echo "PR already exists, skipping."
 
-      - name: Request review and enable auto-merge
+      - name: Request review
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -39,10 +40,5 @@ jobs:
           if [ -n "$PR_NUMBER" ]; then
             gh pr edit "$PR_NUMBER" --add-reviewer mendsec 2>/dev/null || \
             echo "Could not request review."
-            
-            # Enforce merge strategy to prevent squash, which causes develop to diverge
-            gh pr merge "$PR_NUMBER" --merge --auto 2>/dev/null || \
-            echo "Could not enable auto-merge. Ensure 'Allow merge commits' is enabled in repo settings."
-            
             echo "PR #$PR_NUMBER updated. Waiting for review from mendsec."
           fi

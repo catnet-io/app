@@ -19,6 +19,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go ${{ matrix.go-version }}
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -51,13 +53,25 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: latest
+          bun-version: "1.5.0"
 
       - name: Build frontend assets
         run: |
           cd frontend
-          bun install
+          bun install --frozen-lockfile
           bun run build
+
+      - name: Test release tag check
+        run: ./scripts/verify-release-tag_test.sh
+
+      - name: Check formatting
+        run: |
+          UNFORMATTED=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$UNFORMATTED" ]; then
+            echo "ERROR: run gofmt -w on these files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
 
       - name: Vet
         run: go vet ./...
@@ -68,6 +82,18 @@ jobs:
       - name: Test (race detector)
         run: go test -race -coverprofile=coverage.out ./...
 
+      - name: Check minimum coverage
+        env:
+          # Ratchet: raise it when coverage grows, never lower it to pass a build.
+          MIN_COVERAGE: "43.0"
+        run: |
+          TOTAL=$(go tool cover -func=coverage.out | awk '/^total:/ {sub("%", "", $3); print $3}')
+          echo "Total coverage: ${TOTAL}% (minimum: ${MIN_COVERAGE}%)"
+          awk -v total="$TOTAL" -v min="$MIN_COVERAGE" 'BEGIN { exit !(total + 0 >= min + 0) }' || {
+            echo "ERROR: coverage is below the minimum. Add tests for the new code."
+            exit 1
+          }
+
   ci-ok:
     name: CI OK
     runs-on: ubuntu-latest
@@ -76,13 +102,13 @@ jobs:
     steps:
       - name: Verify all CI jobs succeeded
         run: |
-          # Gate estável para branch protection: o nome deste job não depende da
-          # matrix, então não quebra quando a versão do Go mudar.
-          # 'if: always()' é obrigatório — sem ele o job seria "skipped" quando
-          # 'build' falha, e o GitHub trata skipped como satisfeito.
+          # Stable gate for branch protection: this job's name does not depend on the
+          # matrix, so it survives Go version bumps. 'if: always()' is required:
+          # without it the job is skipped when 'build' fails, and GitHub treats a
+          # skipped check as satisfied.
           RESULT="${{ needs.build.result }}"
           if [ "$RESULT" != "success" ]; then
-            echo "ERROR: job 'build' concluiu como '$RESULT'"
+            echo "ERROR: job 'build' finished as '$RESULT'"
             exit 1
           fi
-          echo "✓ Todos os jobs de CI passaram"
+          echo "✓ All CI jobs passed"
