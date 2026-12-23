@@ -1,7 +1,6 @@
 name: Release
 
-permissions:
-  contents: read
+permissions: {}
 
 on:
   push:
@@ -9,7 +8,24 @@ on:
       - 'v*'
 
 jobs:
+  verify:
+    name: Verify version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check tag against SemVer, main and the changelog
+        run: ./scripts/verify-release-tag.sh "$GITHUB_REF_NAME"
+
   build:
+    needs: verify
+    permissions:
+      contents: read
     strategy:
       matrix:
         include:
@@ -28,24 +44,25 @@ jobs:
     - name: Checkout app
       uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       with:
+        persist-credentials: false
         path: app
-
-    - name: Checkout engine
-      uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      with:
-        repository: catnet-io/engine
-        path: engine
 
     - name: Set up Go
       uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
         go-version: '1.26.x'
+        cache: false
 
     - name: Set up Bun
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      with:
+        bun-version: "1.5.0"
 
     - name: Install Wails
-      run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+      working-directory: app
+      # The CLI must match the library version in go.mod.
+      run: go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+      shell: bash
 
     - name: Install Linux Dependencies
       if: runner.os == 'Linux'
@@ -74,12 +91,15 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    # Protection rules are set in the repository settings.
+    environment: release
     permissions:
       contents: write
     steps:
     - name: Checkout app
       uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       with:
+        persist-credentials: false
         path: app
 
     - name: Download all artifacts
@@ -93,6 +113,8 @@ jobs:
       run: |
         VERSION=${GITHUB_REF#refs/tags/}
         VERSION_NO_V=${VERSION#v}
+        # Release candidates keep their notes under [Unreleased].
+        case "$VERSION_NO_V" in *-*) VERSION_NO_V=Unreleased ;; esac
         awk "/## \[$VERSION_NO_V\]/{flag=1; print; next} /## \[/{if(flag) exit} flag" CHANGELOG.md > RELEASE_NOTES.md
 
     - name: Create Release
@@ -100,3 +122,4 @@ jobs:
       with:
         files: artifacts/**/*
         body_path: app/RELEASE_NOTES.md
+        prerelease: ${{ contains(github.ref_name, '-') }}
