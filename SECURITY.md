@@ -19,10 +19,8 @@ Only the latest release of each repository receives security updates.
 
 **Do not open a public issue for a security vulnerability.**
 
-Report it privately through either channel:
-
-- **GitHub Security Advisories** — [open a private report](https://github.com/catnet-io/app/security/advisories/new) *(preferred)*
-- **Email** — <fabiomendes@mailfence.com>
+Report it privately through GitHub Security Advisories:
+[open a private report](https://github.com/catnet-io/app/security/advisories/new).
 
 Please include the affected repository and version, reproduction steps, and the impact you
 observed. Expect an acknowledgement within 5 business days.
