@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced the previous cat artwork with the CatNet lynx logo in the application icon, scanner header, and progress bar.
 - Clarified cross-platform (Desktop & Mobile) scope in `AGENTS.md` and `README.md`.
 
+### Security
+- Updated Wails to 2.13.0 and Echo to 4.16.3, which fix known vulnerabilities.
+
 ### Fixed
 - Replaced the leftover `catnet_scanner_wails` page title with `CatNet`, and pointed the issue template link to this repository.
 - Fixed WCAG 2.5.3 (Label in Name) violation on scan diff button `aria-label`.
