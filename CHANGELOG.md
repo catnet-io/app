@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Redesigned the whole interface. It lists only the hosts that answer and no longer shows a debug log.
 - Exports include the vendor.
-- Updated `engine` to 0.8.0-rc.2, which finds hosts that ignore ping.
+- Updated `engine` to 0.8.0-rc.3, which finds hosts that ignore ping and keeps the results that were ready when a scan is stopped.
 - CI: each pull request builds the app on Linux, Windows, and macOS, opens it, and runs a scan through the interface.
 - CI: jobs run with the minimum token permissions, tools are pinned to exact versions, and unformatted code or a drop below the minimum test coverage fails the build.
 - Releases: a tag is refused when it is not SemVer, is not on `main`, or has no changelog section. Release candidates are marked as pre-releases.
