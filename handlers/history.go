@@ -1,61 +1,58 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/catnet-io/app/internal/diff"
+	"github.com/catnet-io/app/internal/inventory"
 	"github.com/catnet-io/app/internal/store"
 	"github.com/catnet-io/engine/pkg/profile"
-	"github.com/catnet-io/engine/pkg/results"
 )
 
-// GetScans returns the history of scans
+// unsavedScanID identifies the scan kept in memory when it was not saved.
+const unsavedScanID = 0
+
+var errNoDatabase = errors.New("the history database is not available")
+
+// ScanDetails is everything the interface shows about a scan.
+type ScanDetails struct {
+	Summary store.ScanSummary `json:"summary"`
+	Hosts   []inventory.Host  `json:"hosts"`
+	// ComparedTo is the previous complete scan of the same target, or null.
+	ComparedTo *store.ScanSummary `json:"compared_to"`
+	Changes    []diff.Change      `json:"changes"`
+}
+
+// GetScans returns the history of scans, newest first.
 func (a *AppHandlers) GetScans() ([]store.ScanSummary, error) {
 	if a.store == nil {
-		return nil, fmt.Errorf("database not initialized")
+		return nil, errNoDatabase
 	}
 	return a.store.GetScans()
 }
 
-// GetScanReport returns the details of a specific scan
-func (a *AppHandlers) GetScanReport(scanID int64) (*results.ScanReport, error) {
-	if a.store == nil {
-		return nil, fmt.Errorf("database not initialized")
+// GetScan returns a scan from the history.
+func (a *AppHandlers) GetScan(scanID int64) (*ScanDetails, error) {
+	record, err := a.find(scanID)
+	if err != nil {
+		return nil, err
 	}
-	return a.store.GetReport(scanID)
+	return a.describe(record)
 }
 
-// DeleteScan removes a scan from history
+// DeleteScan removes a scan from the history.
 func (a *AppHandlers) DeleteScan(scanID int64) error {
 	if a.store == nil {
-		return fmt.Errorf("database not initialized")
+		return errNoDatabase
 	}
 	return a.store.DeleteScan(scanID)
-}
-
-// CompareScans compares two scans and returns the differences
-func (a *AppHandlers) CompareScans(oldID, newID int64) ([]diff.HostDiff, error) {
-	if a.store == nil {
-		return nil, fmt.Errorf("database not initialized")
-	}
-
-	oldReport, err := a.store.GetReport(oldID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get old report: %w", err)
-	}
-
-	newReport, err := a.store.GetReport(newID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get new report: %w", err)
-	}
-
-	return diff.Compare(oldReport, newReport), nil
 }
 
 // SaveProfile saves a favorite scan profile
 func (a *AppHandlers) SaveProfile(name string, prof profile.ScanProfile) (int64, error) {
 	if a.store == nil {
-		return 0, fmt.Errorf("database not initialized")
+		return 0, errNoDatabase
 	}
 	return a.store.SaveProfile(name, prof)
 }
@@ -63,7 +60,7 @@ func (a *AppHandlers) SaveProfile(name string, prof profile.ScanProfile) (int64,
 // GetProfiles retrieves all saved profiles
 func (a *AppHandlers) GetProfiles() ([]store.ProfileSummary, error) {
 	if a.store == nil {
-		return nil, fmt.Errorf("database not initialized")
+		return nil, errNoDatabase
 	}
 	return a.store.GetProfiles()
 }
@@ -71,7 +68,70 @@ func (a *AppHandlers) GetProfiles() ([]store.ProfileSummary, error) {
 // DeleteProfile deletes a saved profile
 func (a *AppHandlers) DeleteProfile(id int64) error {
 	if a.store == nil {
-		return fmt.Errorf("database not initialized")
+		return errNoDatabase
 	}
 	return a.store.DeleteProfile(id)
+}
+
+// keep saves a scan. If that is not possible, it keeps the scan in memory, so
+// that the person can still see and export it.
+func (a *AppHandlers) keep(record *store.ScanRecord) {
+	err := errNoDatabase
+	if a.store != nil {
+		record.ID, err = a.store.SaveScan(*record)
+	}
+	if err != nil {
+		a.emit(eventWarning, fmt.Sprintf("This scan was not saved to the history: %v", err))
+		record.ID = unsavedScanID
+		a.mu.Lock()
+		a.unsaved = record
+		a.mu.Unlock()
+	}
+}
+
+func (a *AppHandlers) find(scanID int64) (*store.ScanRecord, error) {
+	if scanID == unsavedScanID {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.unsaved == nil {
+			return nil, errors.New("scan not found")
+		}
+		return a.unsaved, nil
+	}
+	if a.store == nil {
+		return nil, errNoDatabase
+	}
+	return a.store.GetScan(scanID)
+}
+
+func (a *AppHandlers) describe(record *store.ScanRecord) (*ScanDetails, error) {
+	details := &ScanDetails{
+		Summary: record.ScanSummary,
+		Hosts:   make([]inventory.Host, 0, len(record.Devices)),
+		Changes: []diff.Change{},
+	}
+	for _, device := range record.Devices {
+		details.Hosts = append(details.Hosts, inventory.NewHost(device))
+	}
+	if a.store == nil || record.ID == unsavedScanID {
+		return details, nil
+	}
+
+	previous, err := a.store.PreviousScan(record.ID)
+	if err != nil {
+		return nil, err
+	}
+	if previous != nil {
+		details.ComparedTo = &previous.ScanSummary
+		details.Changes = diff.Compare(snapshot(previous), snapshot(record))
+	}
+	return details, nil
+}
+
+func snapshot(record *store.ScanRecord) diff.Snapshot {
+	return diff.Snapshot{
+		Devices:  record.Devices,
+		Ports:    record.Ports,
+		Complete: record.Complete(),
+	}
 }

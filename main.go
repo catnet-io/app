@@ -17,15 +17,15 @@ func main() {
 
 	// Create application with options
 	err := wails.Run(&options.App{
-		Title:     "CatNet Scanner",
-		Width:     1024,
-		Height:    640,
+		Title:     "CatNet",
+		Width:     1180,
+		Height:    760,
 		MinWidth:  940,
 		MinHeight: 500,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
+		BackgroundColour: &options.RGBA{R: 11, G: 21, B: 36, A: 255},
 		OnStartup:        app.startup,
 		Bind: []interface{}{
 			app,

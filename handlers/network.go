@@ -3,68 +3,85 @@ package handlers
 import (
 	"fmt"
 	"net"
-
-	"github.com/catnet-io/engine/pkg/targets"
+	"slices"
 )
 
-// ParseRange expands an IP range string (e.g. 192.168.1.1-254) into a list of IPs.
-func (a *AppHandlers) ParseRange(input string) ([]string, error) {
-	return targets.ParseRange(input)
+// largestNetworkBits is the smallest prefix the engine accepts: 65,536 addresses.
+const largestNetworkBits = 16
+
+// Network is an IPv4 network this computer is connected to.
+type Network struct {
+	Interface string `json:"interface"`
+	CIDR      string `json:"cidr"`
+	// IP is the address of this computer on the network.
+	IP string `json:"ip"`
 }
 
-// GetLocalIPRange attempts to find the primary network interface and returns its CIDR or range.
-func (a *AppHandlers) GetLocalIPRange() string {
-	// Use UDP dialing to find the preferred outbound IP address
-	conn, err := net.Dial("udp", "8.8.8.8:80")
-	if err == nil {
-		defer conn.Close()
-		localAddr := conn.LocalAddr().(*net.UDPAddr)
-
-		addrs, _ := net.InterfaceAddrs()
-		for _, addr := range addrs {
-			if ipnet, ok := addr.(*net.IPNet); ok && ipnet.IP.To4() != nil {
-				if ipnet.IP.Equal(localAddr.IP) {
-					ip := ipnet.IP.To4()
-					mask := ipnet.Mask
-					network := net.IP{ip[0] & mask[0], ip[1] & mask[1], ip[2] & mask[2], ip[3] & mask[3]}
-
-					// If it's a standard /24 subnet, format it nicely as 192.168.X.1-254
-					ones, _ := mask.Size()
-					if ones == 24 {
-						return fmt.Sprintf("%d.%d.%d.1-254", network[0], network[1], network[2])
-					}
-					return fmt.Sprintf("%s/%d", network.String(), ones)
-				}
-			}
-		}
-	}
-
-	// Fallback to loop over interfaces
-	addrs, err := net.InterfaceAddrs()
+// GetNetworks lists the networks this computer can scan. The one that leads to
+// the internet comes first.
+func (a *AppHandlers) GetNetworks() ([]Network, error) {
+	interfaces, err := net.Interfaces()
 	if err != nil {
-		return "192.168.1.1-254"
+		return nil, fmt.Errorf("failed to list network interfaces: %w", err)
 	}
 
-	for _, addr := range addrs {
-		if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
-			ip := ipnet.IP.To4()
-			if ip != nil {
-				if ip[0] == 169 && ip[1] == 254 {
-					continue
-				}
-
-				if ip[0] == 192 || ip[0] == 10 || ip[0] == 172 {
-					mask := ipnet.Mask
-					ones, _ := mask.Size()
-					if ones == 24 {
-						return fmt.Sprintf("%d.%d.%d.1-254", ip[0], ip[1], ip[2])
-					}
-					network := net.IP{ip[0] & mask[0], ip[1] & mask[1], ip[2] & mask[2], ip[3] & mask[3]}
-					return fmt.Sprintf("%s/%d", network.String(), ones)
-				}
-			}
+	networks := []Network{}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
 		}
+		addresses, err := iface.Addrs()
+		if err != nil {
+			continue // The interface went away while we were reading the list.
+		}
+		networks = append(networks, scannable(iface.Name, addresses)...)
 	}
 
-	return "192.168.1.1-254"
+	main := outboundIP()
+	slices.SortStableFunc(networks, func(x, y Network) int {
+		switch {
+		case x.IP == main && y.IP != main:
+			return -1
+		case y.IP == main && x.IP != main:
+			return 1
+		default:
+			return 0
+		}
+	})
+	return networks, nil
+}
+
+// scannable returns the networks of an interface that have an IPv4 range of a
+// size the engine accepts.
+func scannable(name string, addresses []net.Addr) []Network {
+	const pointToPointBits = 31
+	var networks []Network
+	for _, address := range addresses {
+		ipnet, ok := address.(*net.IPNet)
+		if !ok || ipnet.IP.To4() == nil || ipnet.IP.IsLinkLocalUnicast() {
+			continue
+		}
+		bits, _ := ipnet.Mask.Size()
+		if bits < largestNetworkBits || bits >= pointToPointBits {
+			continue
+		}
+		network := net.IPNet{IP: ipnet.IP.Mask(ipnet.Mask), Mask: ipnet.Mask}
+		networks = append(networks, Network{Interface: name, CIDR: network.String(), IP: ipnet.IP.String()})
+	}
+	return networks
+}
+
+// outboundIP returns the address this computer uses to reach the internet, or
+// an empty string. Connecting a UDP socket sends no packet.
+func outboundIP() string {
+	conn, err := net.Dial("udp", "8.8.8.8:80")
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	host, _, err := net.SplitHostPort(conn.LocalAddr().String())
+	if err != nil {
+		return ""
+	}
+	return host
 }

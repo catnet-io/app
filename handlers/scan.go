@@ -2,88 +2,154 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/catnet-io/engine/pkg/coreerr"
 	"github.com/catnet-io/engine/pkg/events"
 	"github.com/catnet-io/engine/pkg/profile"
 	"github.com/catnet-io/engine/pkg/results"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/catnet-io/engine/pkg/targets"
+
+	"github.com/catnet-io/app/internal/inventory"
+	"github.com/catnet-io/app/internal/store"
 )
 
-// StartScan wrapper for frontend
-func (a *AppHandlers) StartScan(ips []string, cfg profile.ScanProfile) error {
-	eventChan := make(chan events.Event)
-	done := make(chan struct{})
+// Events sent while a scan runs.
+const (
+	eventHost     = "scan_host"     // inventory.Host, for each host that answers
+	eventProgress = "scan_progress" // int, addresses tested so far
+	eventWarning  = "scan_warning"  // string
+)
 
-	report := results.NewScanReport()
-	targetStr := "Local Network"
-	if len(ips) > 0 {
-		if len(ips) > 3 {
-			targetStr = fmt.Sprintf("%s... (%d IPs)", ips[0], len(ips))
-		} else {
-			targetStr = strings.Join(ips, ", ")
-		}
-	}
+// progressInterval limits how often a large scan redraws the interface.
+const progressInterval = 100 * time.Millisecond
 
-	// Goroutine to listen for events from the core engine and proxy them to Wails UI
-	go func() {
-		for ev := range eventChan {
-			switch ev.Type {
-			case events.ScanStarted:
-				runtime.EventsEmit(a.ctx, "scan_started")
-			case events.HostDiscovered:
-				data, ok := ev.Data.(events.HostDiscoveredData)
-				if ok {
-					deviceInfo := data.Host.ToDeviceInfo()
-					report.Devices = append(report.Devices, deviceInfo)
-					if data.Host.Alive {
-						report.Alive++
-					}
-					// Adapt for the current frontend expectation if necessary
-					runtime.EventsEmit(a.ctx, "scan_result", data.Host)
-				}
-			case events.ScanProgress:
-				data, ok := ev.Data.(events.ProgressData)
-				if ok {
-					runtime.EventsEmit(a.ctx, "scan_progress", data.Ratio)
-				}
-			case events.ScanCompleted:
-				runtime.EventsEmit(a.ctx, "scan_finished")
-			}
-		}
-		done <- struct{}{}
-	}()
+var errScanRunning = errors.New("a scan is already running")
 
-	ctx := a.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
-	err := a.engine.ScanStream(ctx, ips, cfg, eventChan)
-	close(eventChan)
-	<-done // Wait for the event processing to finish
-
-	// Save report to database
-	if a.store != nil {
-		report.EndTime = time.Now()
-		report.Total = len(ips)
-		if report.Total == 0 {
-			report.Total = len(report.Devices)
-		}
-		_, saveErr := a.store.SaveReport(targetStr, report)
-		if saveErr != nil {
-			runtime.LogErrorf(a.ctx, "Failed to save report: %v", saveErr)
-		}
-	}
-
-	return err
+// PortLists are the ready-made choices of ports to test.
+type PortLists struct {
+	Quick  []int `json:"quick"`
+	Common []int `json:"common"`
 }
 
-// StopScan wrapper
-func (a *AppHandlers) StopScan() {
-	if a.engine != nil {
-		a.engine.Stop()
+// GetPortLists returns the ready-made choices of ports to test.
+func (a *AppHandlers) GetPortLists() PortLists {
+	return PortLists{Quick: inventory.QuickPorts(), Common: inventory.CommonPorts()}
+}
+
+// CountTargets returns how many addresses a target has, or an error that
+// explains why the target is not valid.
+func (a *AppHandlers) CountTargets(target string) (int, error) {
+	ips, err := targets.ParseRange(target)
+	return len(ips), err
+}
+
+// StartScan scans a target and returns when the scan ends or is stopped. A
+// stopped scan is not an error: it returns what was found until then.
+func (a *AppHandlers) StartScan(target string, ports []int) (*ScanDetails, error) {
+	target = strings.TrimSpace(target)
+	ips, err := targets.ParseRange(target)
+	if err != nil {
+		return nil, err
 	}
+
+	ctx, err := a.beginScan()
+	if err != nil {
+		return nil, err
+	}
+	defer a.endScan()
+
+	cfg := profile.DefaultProfile()
+	cfg.DefaultPorts = ports
+
+	record := store.ScanRecord{ScanSummary: store.ScanSummary{
+		Target:     target,
+		TotalHosts: len(ips),
+		Ports:      ports,
+		StartTime:  now(),
+	}}
+
+	eventChan := make(chan events.Event)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.collect(ctx, eventChan, &record)
+	}()
+	err = a.engine.ScanStream(ctx, ips, cfg, eventChan)
+	close(eventChan)
+	<-done
+
+	if err != nil && !errors.Is(err, coreerr.ErrCancelled) {
+		return nil, fmt.Errorf("the scan failed: %w", err)
+	}
+
+	record.EndTime = now()
+	record.AliveHosts = len(record.Devices)
+	slices.SortFunc(record.Devices, func(x, y results.DeviceInfo) int {
+		return inventory.CompareIPs(x.IP, y.IP)
+	})
+	a.keep(&record)
+	return a.describe(&record)
+}
+
+// StopScan stops the running scan, if there is one.
+func (a *AppHandlers) StopScan() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stopScan != nil {
+		a.stopScan()
+	}
+}
+
+func (a *AppHandlers) beginScan() (context.Context, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stopScan != nil {
+		return nil, errScanRunning
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.stopScan = cancel
+	return ctx, nil
+}
+
+func (a *AppHandlers) endScan() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stopScan()
+	a.stopScan = nil
+}
+
+// collect reads the events of a scan into record and forwards to the interface
+// what it shows. Results that arrive after a stop are ignored, because the
+// tests of those hosts were cut short.
+func (a *AppHandlers) collect(ctx context.Context, eventChan <-chan events.Event, record *store.ScanRecord) {
+	var lastProgress time.Time
+	for ev := range eventChan {
+		if ctx.Err() != nil {
+			continue
+		}
+		switch data := ev.Data.(type) {
+		case events.HostDiscoveredData:
+			record.ScannedHosts++
+			if data.Host.Alive {
+				device := data.Host.ToDeviceInfo()
+				record.Devices = append(record.Devices, device)
+				a.emit(eventHost, inventory.NewHost(device))
+			}
+			if time.Since(lastProgress) >= progressInterval || record.ScannedHosts == record.TotalHosts {
+				lastProgress = time.Now()
+				a.emit(eventProgress, record.ScannedHosts)
+			}
+		case events.WarningData:
+			a.emit(eventWarning, data.Message)
+		}
+	}
+}
+
+func now() string {
+	return time.Now().Format(time.RFC3339)
 }

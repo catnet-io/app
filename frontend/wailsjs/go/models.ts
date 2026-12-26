@@ -1,22 +1,204 @@
 export namespace diff {
 	
-	export class HostDiff {
-	    ip: string;
-	    hostname: string;
+	export class Change {
 	    status: string;
-	    details: string;
+	    host: inventory.Host;
+	    opened: inventory.Service[];
+	    closed: inventory.Service[];
 	
 	    static createFrom(source: any = {}) {
-	        return new HostDiff(source);
+	        return new Change(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.host = this.convertValues(source["host"], inventory.Host);
+	        this.opened = this.convertValues(source["opened"], inventory.Service);
+	        this.closed = this.convertValues(source["closed"], inventory.Service);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace handlers {
+	
+	export class HostCheck {
+	    time: string;
+	    pings: boolean;
+	    services: inventory.Service[];
+	
+	    static createFrom(source: any = {}) {
+	        return new HostCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.pings = source["pings"];
+	        this.services = this.convertValues(source["services"], inventory.Service);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Network {
+	    interface: string;
+	    cidr: string;
+	    ip: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Network(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.interface = source["interface"];
+	        this.cidr = source["cidr"];
+	        this.ip = source["ip"];
+	    }
+	}
+	export class PortLists {
+	    quick: number[];
+	    common: number[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PortLists(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.quick = source["quick"];
+	        this.common = source["common"];
+	    }
+	}
+	export class ScanDetails {
+	    summary: store.ScanSummary;
+	    hosts: inventory.Host[];
+	    compared_to?: store.ScanSummary;
+	    changes: diff.Change[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ScanDetails(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.summary = this.convertValues(source["summary"], store.ScanSummary);
+	        this.hosts = this.convertValues(source["hosts"], inventory.Host);
+	        this.compared_to = this.convertValues(source["compared_to"], store.ScanSummary);
+	        this.changes = this.convertValues(source["changes"], diff.Change);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace inventory {
+	
+	export class Service {
+	    port: number;
+	    name: string;
+	    sensitive: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Service(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.port = source["port"];
+	        this.name = source["name"];
+	        this.sensitive = source["sensitive"];
+	    }
+	}
+	export class Host {
+	    ip: string;
+	    hostname: string;
+	    mac: string;
+	    vendor: string;
+	    services: Service[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Host(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ip = source["ip"];
 	        this.hostname = source["hostname"];
-	        this.status = source["status"];
-	        this.details = source["details"];
+	        this.mac = source["mac"];
+	        this.vendor = source["vendor"];
+	        this.services = this.convertValues(source["services"], Service);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
@@ -42,78 +224,22 @@ export namespace profile {
 
 }
 
-export namespace results {
+export namespace store {
 	
-	export class DeviceInfo {
-	    ip: string;
-	    isAlive: boolean;
-	    hostname: string;
-	    mac: string;
-	    os?: string;
-	    osFamily?: string;
-	    deviceType?: string;
-	    vendor?: string;
-	    openPorts: number[];
+	export class ProfileSummary {
+	    id: number;
+	    name: string;
+	    profile: profile.ScanProfile;
 	
 	    static createFrom(source: any = {}) {
-	        return new DeviceInfo(source);
+	        return new ProfileSummary(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.ip = source["ip"];
-	        this.isAlive = source["isAlive"];
-	        this.hostname = source["hostname"];
-	        this.mac = source["mac"];
-	        this.os = source["os"];
-	        this.osFamily = source["osFamily"];
-	        this.deviceType = source["deviceType"];
-	        this.vendor = source["vendor"];
-	        this.openPorts = source["openPorts"];
-	    }
-	}
-	export class HostResult {
-	    ip: string;
-	    alive: boolean;
-	    hostname: string;
-	    mac: string;
-	    open_ports: number[];
-	
-	    static createFrom(source: any = {}) {
-	        return new HostResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.ip = source["ip"];
-	        this.alive = source["alive"];
-	        this.hostname = source["hostname"];
-	        this.mac = source["mac"];
-	        this.open_ports = source["open_ports"];
-	    }
-	}
-	export class ScanReport {
-	    schemaVersion: string;
-	    // Go type: time
-	    startTime: any;
-	    // Go type: time
-	    endTime: any;
-	    total: number;
-	    alive: number;
-	    devices: DeviceInfo[];
-	
-	    static createFrom(source: any = {}) {
-	        return new ScanReport(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.schemaVersion = source["schemaVersion"];
-	        this.startTime = this.convertValues(source["startTime"], null);
-	        this.endTime = this.convertValues(source["endTime"], null);
-	        this.total = source["total"];
-	        this.alive = source["alive"];
-	        this.devices = this.convertValues(source["devices"], DeviceInfo);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.profile = this.convertValues(source["profile"], profile.ScanProfile);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -134,18 +260,15 @@ export namespace results {
 		    return a;
 		}
 	}
-
-}
-
-export namespace store {
-	
 	export class ScanSummary {
 	    id: number;
 	    start_time: string;
 	    end_time: string;
 	    target: string;
 	    total_hosts: number;
+	    scanned_hosts: number;
 	    alive_hosts: number;
+	    ports: number[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ScanSummary(source);
@@ -158,7 +281,9 @@ export namespace store {
 	        this.end_time = source["end_time"];
 	        this.target = source["target"];
 	        this.total_hosts = source["total_hosts"];
+	        this.scanned_hosts = source["scanned_hosts"];
 	        this.alive_hosts = source["alive_hosts"];
+	        this.ports = source["ports"];
 	    }
 	}
 

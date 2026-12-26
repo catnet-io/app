@@ -8,22 +8,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Confirmation dialog before deleting scan history in `HistoryView`.
-- Export JSON handler for historical scan reports in `HistoryView`.
+- Services view: each open service with the hosts that offer it, sensitive ones first.
+- Services such as Telnet, remote desktop, and databases are marked as sensitive, with the reason.
+- Changes view: hosts that are new, gone, or have different ports since the previous complete scan of the same target.
+- Panel with the details of a host, links to open its web pages, and a check of the host at that moment.
+- Filter by name, address, service, or vendor.
+- Choice of ports: quick, common, or a custom list.
+- The start page lists the networks this computer is connected to.
+- Light theme, which follows the system.
+- Scan history, with export to CSV or JSON and a confirmation before deleting.
 
 ### Changed
+- Redesigned the whole interface. It lists only the hosts that answer and no longer shows a debug log.
+- Exports include the vendor.
+- Updated `engine` to 0.8.0-rc.3, which finds hosts that ignore ping.
+- CI: each pull request builds the app on Linux, Windows, and macOS, opens it, and runs a scan through the interface.
 - CI: jobs run with the minimum token permissions, tools are pinned to exact versions, and unformatted code or a drop below the minimum test coverage fails the build.
 - Releases: a tag is refused when it is not SemVer, is not on `main`, or has no changelog section. Release candidates are marked as pre-releases.
 - Release builds use the Wails version from `go.mod` and no longer check out the engine source.
-- Replaced the previous cat artwork with the CatNet lynx logo in the application icon, scanner header, and progress bar.
+- Replaced the previous cat artwork with the CatNet lynx logo in the application icon and interface.
 - Clarified cross-platform (Desktop & Mobile) scope in `AGENTS.md` and `README.md`.
 
 ### Security
 - Updated Wails to 2.13.0 and Echo to 4.16.3, which fix known vulnerabilities.
 
 ### Fixed
+- Every host appeared as offline and without open ports, because the interface read the wrong fields and the engine received no ports to test.
+- The vendor column was always empty.
+- Stopping a scan left the interface stuck in "Scanning". Now it keeps what was found, and the history marks the scan as stopped.
+- Comparisons no longer report addresses that never answered as new or gone.
 - Replaced the leftover `catnet_scanner_wails` page title with `CatNet`, and pointed the issue template link to this repository.
-- Fixed WCAG 2.5.3 (Label in Name) violation on scan diff button `aria-label`.
 
 ## [0.5.0] - 2026-07-16
 

@@ -61,6 +61,11 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
+      - name: Test frontend
+        run: |
+          cd frontend
+          bun test
+
       - name: Test release tag check
         run: ./scripts/verify-release-tag_test.sh
 

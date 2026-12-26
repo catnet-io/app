@@ -20,9 +20,12 @@ type ProfileSummary struct {
 
 // ScanStore defines the interface for persisting scan data.
 type ScanStore interface {
-	SaveReport(target string, report *results.ScanReport) (int64, error)
+	SaveScan(record ScanRecord) (int64, error)
 	GetScans() ([]ScanSummary, error)
-	GetReport(scanID int64) (*results.ScanReport, error)
+	GetScan(scanID int64) (*ScanRecord, error)
+	// PreviousScan returns the last complete scan of the same target before
+	// scanID, or nil if there is none.
+	PreviousScan(scanID int64) (*ScanRecord, error)
 	DeleteScan(scanID int64) error
 	Close() error
 
@@ -38,12 +41,29 @@ type sqliteStore struct {
 
 // ScanSummary represents a lightweight view of a historical scan.
 type ScanSummary struct {
-	ID         int64  `json:"id"`
-	StartTime  string `json:"start_time"`
-	EndTime    string `json:"end_time"`
-	Target     string `json:"target"`
-	TotalHosts int    `json:"total_hosts"`
-	AliveHosts int    `json:"alive_hosts"`
+	ID        int64  `json:"id"`
+	StartTime string `json:"start_time"`
+	EndTime   string `json:"end_time"`
+	Target    string `json:"target"`
+	// TotalHosts is the number of addresses in the target.
+	TotalHosts int `json:"total_hosts"`
+	// ScannedHosts is lower than TotalHosts when the scan was stopped.
+	ScannedHosts int `json:"scanned_hosts"`
+	AliveHosts   int `json:"alive_hosts"`
+	// Ports are the ports tested on each host. It is empty for scans saved
+	// before the app recorded them.
+	Ports []int `json:"ports"`
+}
+
+// Complete tells whether the scan reached every address of its target.
+func (s ScanSummary) Complete() bool {
+	return s.ScannedHosts >= s.TotalHosts
+}
+
+// ScanRecord is a scan with the hosts that answered.
+type ScanRecord struct {
+	ScanSummary
+	Devices []results.DeviceInfo
 }
 
 // NewSQLiteStore initializes a SQLite database at the given path.
@@ -69,6 +89,9 @@ func NewSQLiteStore(dbPath string) (ScanStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 	}
+
+	// One connection keeps transactions simple and makes ":memory:" a single database.
+	db.SetMaxOpenConns(1)
 
 	store := &sqliteStore{db: db}
 	if err := store.initSchema(); err != nil {
@@ -112,6 +135,30 @@ func (s *sqliteStore) initSchema() error {
 	_, err := s.db.Exec(schema)
 	if err != nil {
 		return fmt.Errorf("failed to initialize schema: %w", err)
+	}
+	return s.migrate()
+}
+
+// migrate adds the columns that databases created by older versions lack.
+func (s *sqliteStore) migrate() error {
+	var migrated bool
+	err := s.db.QueryRow(`SELECT COUNT(*) > 0 FROM pragma_table_info('scans') WHERE name = 'scanned_hosts'`).Scan(&migrated)
+	if err != nil {
+		return fmt.Errorf("failed to read schema: %w", err)
+	}
+	if migrated {
+		return nil
+	}
+
+	// Older versions saved one device per address reached, dead or alive.
+	_, err = s.db.Exec(`
+	BEGIN;
+	ALTER TABLE scans ADD COLUMN ports TEXT NOT NULL DEFAULT '[]'; -- JSON array of ints
+	ALTER TABLE scans ADD COLUMN scanned_hosts INTEGER NOT NULL DEFAULT 0;
+	UPDATE scans SET scanned_hosts = (SELECT COUNT(*) FROM devices WHERE devices.scan_id = scans.id);
+	COMMIT;`)
+	if err != nil {
+		return fmt.Errorf("failed to migrate schema: %w", err)
 	}
 	return nil
 }

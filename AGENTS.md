@@ -22,37 +22,51 @@ It is a pure consumer of `catnet-io/engine` — it contains zero scanning logic.
 
 ```
 app.go                    ← Wails App struct, startup(), all method bindings
-  ├── handlers/           ← (planned refactor) one file per domain
-  │   ├── scan.go         StartScan(), StopScan()
-  │   ├── quicktools.go   Ping(), ReverseDNS(), GetMAC(), ScanPorts()
-  │   ├── network.go      ParseRange(), GetLocalIPRange()
-  │   ├── export.go       ExportResults()
-  │   └── history.go      GetScans(), GetScanReport(), DeleteScan(), CompareScans()
+  ├── handlers/           ← one file per domain, called by the interface
+  │   ├── scan.go         StartScan(), StopScan(), CountTargets(), GetPortLists()
+  │   ├── history.go      GetScans(), GetScan(), DeleteScan(), scan profiles
+  │   ├── export.go       ExportScan()
+  │   ├── network.go      GetNetworks()
+  │   └── quicktools.go   CheckHost()
   └── internal/
-       ├── store/          SQLite scan history (migrating from engine pkg/store)
-       └── diff/           Scan comparison (migrating from engine pkg/diff)
+       ├── inventory/      service names, vendors, sensitive ports, port lists
+       ├── store/          SQLite scan history
+       └── diff/           what changed between two scans
 
 frontend/src/
-  ├── App.tsx
+  ├── App.tsx             state: running scan, open scan, history
+  ├── style.css           color tokens and all styles
+  ├── lib/                pure functions, with tests (`bun test`)
   └── components/
-       ├── ScannerView.tsx    ← main scan UI
-       ├── HistoryView.tsx    ← scan history
-       └── DiffView.tsx       ← scan comparison
+       ├── ScanBar.tsx        target, ports, Scan and Stop
+       ├── History.tsx        list of saved scans
+       ├── StartView.tsx      networks this computer is connected to
+       ├── ScanView.tsx       a running or saved scan: tabs, filter, export
+       ├── HostsTable.tsx, HostPanel.tsx, ServicesView.tsx, ChangesView.tsx
 ```
 
 ### Engine API used
 
 This app uses `pkg/scan.Engine.ScanStream` (channel-based API) from `catnet-io/engine`.
 Events flow: `ScanStream` → `chan events.Event` → goroutine drains channel →
-`runtime.EventsEmit` → Wails WebSocket → React frontend.
+`runtime.EventsEmit` → Wails WebSocket → React frontend. The events only feed the live view:
+`scan_host`, `scan_progress`, and `scan_warning`. The result of a scan is what `StartScan` returns.
 
 Do NOT add a second event path. Do NOT call `engine.StartScan` (callback API) from here.
 
 ### Visual identity
 
-See `.jules/palette.md` for the exact color palette, typography, and design tokens.
-The UI follows a **cyberpunk / high-contrast glassmorphism** aesthetic.
-Do not introduce flat or material design components.
+The app is a work tool. It puts first what its user needs: which hosts answered, what they are,
+which services they offer, what deserves attention, and what changed.
+
+- Colors and typefaces are the ones of the website. The tokens are at the top of
+  `frontend/src/style.css`, for the light and dark themes. Do not use other color values.
+- Each color has one meaning. Accent: brand, focus, and selection. Amber: a sensitive service, always
+  with a "!". Violet: new or changed. Red: failures and deletion only. Never use color alone.
+- "Sensitive" is not "vulnerable". The list of ports and reasons is in `internal/inventory` and must
+  stay equal to the one in `catnet-io/tui`.
+- No glow, glass effects, gradients, or decorative panels, and no debug log on the screen.
+- `.jules/palette.md` has the accessibility lessons learned.
 
 ---
 
@@ -73,15 +87,6 @@ Do not introduce flat or material design components.
 
 ---
 
-## Planned refactor — Sprint 5 (do if unblocked)
-
-- Extract `app.go` method groups into `handlers/` package (one file per domain)
-- Move `pkg/store` and `pkg/diff` imports from `catnet-io/engine` to `internal/store` and
-  `internal/diff` in this repository (coordinate with engine Sprint 3)
-- Update `go.mod` to `engine@v0.5.1` after store/diff removal from engine
-
----
-
 ## Conventions
 
 ### Commit messages — Conventional Commits
@@ -91,7 +96,7 @@ feat(scanner): add host side panel on row click
 fix(app): remove duplicate ScanProfile sanitization
 chore(deps): update engine to v0.5.1
 refactor(app): extract scan handler to handlers/scan.go
-style(frontend): update ScannerView to use palette token --neon-cyan
+style(frontend): use the accent token in ScanBar
 ```
 
 Scopes: `scanner`, `history`, `diff`, `export`, `quicktools`, `network`, `app`,
@@ -105,9 +110,9 @@ Update `CHANGELOG.md` under `[Unreleased]` for every behavioral change.
 ### Frontend conventions
 
 - TypeScript strict mode — no `any` types.
-- All Wails backend calls via the generated bindings in `frontend/src/wailsjs/`.
+- All Wails backend calls via the generated bindings in `frontend/wailsjs/`.
 - Do not call `fetch()` or `axios` for backend data — use Wails runtime only.
-- Use CSS variables from `.jules/palette.md` for all color values.
+- Use the CSS variables of `frontend/src/style.css` for all color values.
 - Components live in `frontend/src/components/` — one file per view.
 
 ---
@@ -115,7 +120,7 @@ Update `CHANGELOG.md` under `[Unreleased]` for every behavioral change.
 ## CI requirements — all must pass before merge
 
 - Go: `go build ./...`, `go vet ./...`
-- Frontend: `cd frontend && npm run build`
+- Frontend: `cd frontend && bun run build && bun test`
 - Wails: `wails build` (on release PRs)
 - Security: `semgrep`, `snyk`, `govulncheck` (configured as required checks)
 
