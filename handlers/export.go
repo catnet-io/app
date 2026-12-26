@@ -1,59 +1,117 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
-	"github.com/catnet-io/engine/pkg/export"
+	"github.com/catnet-io/engine/pkg/exporter"
 	"github.com/catnet-io/engine/pkg/results"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"github.com/catnet-io/app/internal/inventory"
+	"github.com/catnet-io/app/internal/store"
 )
 
-// ExportResults asks the user for a save location and exports the results
-func (a *AppHandlers) ExportResults(devices []results.HostResult) (string, error) {
-	options := runtime.SaveDialogOptions{
-		DefaultFilename: "catnet_results.json",
-		Title:           "Export Scan Results",
-		Filters: []runtime.FileFilter{
-			{DisplayName: "JSON Files (*.json)", Pattern: "*.json"},
-			{DisplayName: "CSV Files (*.csv)", Pattern: "*.csv"},
-		},
-	}
+const (
+	formatCSV  = "csv"
+	formatJSON = "json"
+)
 
-	savePath, err := runtime.SaveFileDialog(a.ctx, options)
-	if err != nil || savePath == "" {
+// ExportScan asks where to save a scan and writes it as "csv" or "json". It
+// returns the path of the file, or an empty string if the person gave up.
+func (a *AppHandlers) ExportScan(scanID int64, format string) (string, error) {
+	record, err := a.find(scanID)
+	if err != nil {
+		return "", err
+	}
+	data, err := encode(record, format)
+	if err != nil {
 		return "", err
 	}
 
-	// Sanitize and validate the path returned by the dialog
-	cleanPath := filepath.Clean(savePath)
-	if strings.Contains(savePath, "..") || strings.Contains(cleanPath, "..") {
-		return "", fmt.Errorf("invalid file path: directory traversal detected")
+	extension := "." + format
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		DefaultFilename: exportName(record) + extension,
+		Title:           "Export scan",
+		Filters: []runtime.FileFilter{
+			{DisplayName: strings.ToUpper(format) + " file", Pattern: "*" + extension},
+		},
+	})
+	if err != nil || path == "" {
+		return "", err
 	}
-	if cleanPath != savePath {
-		return "", fmt.Errorf("invalid file path")
+	return write(path, extension, data)
+}
+
+func encode(record *store.ScanRecord, format string) ([]byte, error) {
+	report, err := toReport(record)
+	if err != nil {
+		return nil, err
+	}
+	switch format {
+	case formatCSV:
+		return exporter.ExportCSV(report)
+	case formatJSON:
+		return exporter.ExportJSON(report)
+	default:
+		return nil, fmt.Errorf("unknown export format %q", format)
+	}
+}
+
+func toReport(record *store.ScanRecord) (*results.ScanReport, error) {
+	start, startErr := time.Parse(time.RFC3339, record.StartTime)
+	end, endErr := time.Parse(time.RFC3339, record.EndTime)
+	if err := errors.Join(startErr, endErr); err != nil {
+		return nil, fmt.Errorf("the scan has an invalid date: %w", err)
 	}
 
-	dir := filepath.Dir(cleanPath)
-	if dir == "" || dir == "." {
-		return "", fmt.Errorf("invalid destination directory")
+	report := results.NewScanReport()
+	report.StartTime = start
+	report.EndTime = end
+	report.Total = record.TotalHosts
+	report.Alive = record.AliveHosts
+	for _, device := range record.Devices {
+		device.Vendor = inventory.NewHost(device).Vendor
+		report.Devices = append(report.Devices, device)
+	}
+	return report, nil
+}
+
+// exportName suggests a file name, such as catnet-192.168.1.0-24-20261226-1402.
+func exportName(record *store.ScanRecord) string {
+	target := strings.Map(func(r rune) rune {
+		if r == '.' || (r >= '0' && r <= '9') {
+			return r
+		}
+		return '-'
+	}, record.Target)
+	name := "catnet-" + target
+	if start, err := time.Parse(time.RFC3339, record.StartTime); err == nil {
+		name += start.Local().Format("-20060102-1504")
+	}
+	return name
+}
+
+// write saves the file at the path the person chose. Some systems return a
+// path without the extension. Adding it changes the path that the dialog
+// checked, so in that case an existing file is not replaced.
+func write(path, extension string, data []byte) (string, error) {
+	const privateFile = 0o600
+	path = filepath.Clean(path)
+	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	if !strings.EqualFold(filepath.Ext(path), extension) {
+		path += extension
+		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 	}
 
-	var data []byte
-	var formatErr error
-
-	if strings.ToLower(filepath.Ext(cleanPath)) == ".json" {
-		data, formatErr = export.ExportJSON(devices)
-	} else {
-		data, formatErr = export.ExportCSV(devices)
+	file, err := os.OpenFile(path, flags, privateFile)
+	if err != nil {
+		return "", err
 	}
-
-	if formatErr != nil {
-		return "", formatErr
-	}
-
-	err = os.WriteFile(cleanPath, data, 0600)
-	return cleanPath, err
+	_, writeErr := file.Write(data)
+	return path, errors.Join(writeErr, file.Close())
 }

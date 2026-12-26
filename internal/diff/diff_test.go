@@ -6,52 +6,84 @@ import (
 	"github.com/catnet-io/engine/pkg/results"
 )
 
+var testedPorts = []int{22, 80, 443, 8080}
+
+func up(ip string, ports ...int) results.DeviceInfo {
+	return results.DeviceInfo{IP: ip, IsAlive: true, OpenPorts: ports}
+}
+
+func complete(devices ...results.DeviceInfo) Snapshot {
+	return Snapshot{Devices: devices, Ports: testedPorts, Complete: true}
+}
+
 func TestCompare(t *testing.T) {
-	oldReport := &results.ScanReport{
-		Devices: []results.DeviceInfo{
-			{IP: "192.168.1.1", Hostname: "router", IsAlive: true, OpenPorts: []int{80, 443}},
-			{IP: "192.168.1.5", Hostname: "old-pc", IsAlive: true, OpenPorts: []int{22}},
-			{IP: "192.168.1.10", Hostname: "server", IsAlive: true, OpenPorts: []int{8080}},
-		},
+	before := complete(up("192.168.1.1", 80, 443), up("192.168.1.5", 22), up("192.168.1.10", 8080))
+	after := complete(up("192.168.1.1", 80, 443), up("192.168.1.10", 80), up("192.168.1.9"))
+
+	changes := Compare(before, after)
+
+	want := []struct {
+		ip     string
+		status Status
+	}{
+		{"192.168.1.5", StatusGone},
+		{"192.168.1.9", StatusNew},
+		{"192.168.1.10", StatusChanged},
 	}
-
-	newReport := &results.ScanReport{
-		Devices: []results.DeviceInfo{
-			{IP: "192.168.1.1", Hostname: "router", IsAlive: true, OpenPorts: []int{80, 443}}, // Unchanged
-			{IP: "192.168.1.10", Hostname: "server", IsAlive: true, OpenPorts: []int{80}},     // Changed: closed 8080, opened 80
-			{IP: "192.168.1.50", Hostname: "new-phone", IsAlive: true, OpenPorts: []int{}},    // New
-		},
+	if len(changes) != len(want) {
+		t.Fatalf("got %d changes, want %d: %+v", len(changes), len(want), changes)
 	}
-
-	diffs := Compare(oldReport, newReport)
-
-	if len(diffs) != 4 {
-		t.Fatalf("expected 4 diffs, got %d", len(diffs))
-	}
-
-	var hasNew, hasLost, hasChanged, hasUnchanged bool
-	for _, d := range diffs {
-		switch d.Status {
-		case StatusNew:
-			if d.IP == "192.168.1.50" {
-				hasNew = true
-			}
-		case StatusLost:
-			if d.IP == "192.168.1.5" {
-				hasLost = true
-			}
-		case StatusChanged:
-			if d.IP == "192.168.1.10" {
-				hasChanged = true
-			}
-		case StatusUnchanged:
-			if d.IP == "192.168.1.1" {
-				hasUnchanged = true
-			}
+	for i, w := range want {
+		if changes[i].Host.IP != w.ip || changes[i].Status != w.status {
+			t.Errorf("change %d = %s %s, want %s %s",
+				i, changes[i].Host.IP, changes[i].Status, w.ip, w.status)
 		}
 	}
+	changed := changes[2]
+	if len(changed.Opened) != 1 || changed.Opened[0].Port != 80 {
+		t.Errorf("Opened = %+v, want port 80", changed.Opened)
+	}
+	if len(changed.Closed) != 1 || changed.Closed[0].Port != 8080 {
+		t.Errorf("Closed = %+v, want port 8080", changed.Closed)
+	}
+}
 
-	if !hasNew || !hasLost || !hasChanged || !hasUnchanged {
-		t.Errorf("missing expected statuses in diff results")
+func TestCompareIgnoresHostsThatNeverAnswered(t *testing.T) {
+	dead := results.DeviceInfo{IP: "192.168.1.7"}
+	if changes := Compare(complete(dead), complete()); len(changes) != 0 {
+		t.Errorf("a silent address is not gone: %+v", changes)
+	}
+	if changes := Compare(complete(), complete(dead)); len(changes) != 0 {
+		t.Errorf("a silent address is not new: %+v", changes)
+	}
+}
+
+func TestCompareWithStoppedScans(t *testing.T) {
+	stopped := Snapshot{Ports: testedPorts}
+	full := complete(up("192.168.1.1"))
+
+	if changes := Compare(full, stopped); len(changes) != 0 {
+		t.Errorf("a host the stopped scan did not reach is not gone: %+v", changes)
+	}
+	if changes := Compare(stopped, full); len(changes) != 0 {
+		t.Errorf("a host the stopped scan did not reach is not new: %+v", changes)
+	}
+}
+
+func TestCompareIgnoresPortsOnlyOneScanTested(t *testing.T) {
+	quick := Snapshot{Devices: []results.DeviceInfo{up("10.0.0.1", 22)}, Ports: []int{22}, Complete: true}
+	common := complete(up("10.0.0.1", 22, 8080))
+
+	if changes := Compare(quick, common); len(changes) != 0 {
+		t.Errorf("port 8080 was not tested before, so it is not new: %+v", changes)
+	}
+	if changes := Compare(common, quick); len(changes) != 0 {
+		t.Errorf("port 8080 was not tested after, so it is not closed: %+v", changes)
+	}
+}
+
+func TestCompareWithoutChangesIsNotNil(t *testing.T) {
+	if Compare(complete(), complete()) == nil {
+		t.Error("nil would reach the interface as null instead of an empty list")
 	}
 }

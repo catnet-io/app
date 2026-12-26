@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,9 +11,20 @@ import (
 	"github.com/catnet-io/engine/pkg/results"
 )
 
-func (s *sqliteStore) SaveReport(target string, report *results.ScanReport) (int64, error) {
-	if report == nil {
-		return 0, fmt.Errorf("report cannot be nil")
+const summaryColumns = `id, start_time, end_time, target, total_hosts, scanned_hosts, alive_hosts, ports`
+
+func (s *sqliteStore) SaveScan(record ScanRecord) (int64, error) {
+	start, err := time.Parse(time.RFC3339, record.StartTime)
+	if err != nil {
+		return 0, fmt.Errorf("invalid start time: %w", err)
+	}
+	end, err := time.Parse(time.RFC3339, record.EndTime)
+	if err != nil {
+		return 0, fmt.Errorf("invalid end time: %w", err)
+	}
+	scanPorts, err := encodePorts(record.Ports)
+	if err != nil {
+		return 0, err
 	}
 
 	tx, err := s.db.Begin()
@@ -22,9 +34,9 @@ func (s *sqliteStore) SaveReport(target string, report *results.ScanReport) (int
 	defer func() { _ = tx.Rollback() }()
 
 	res, err := tx.Exec(`
-		INSERT INTO scans (start_time, end_time, target, total_hosts, alive_hosts) 
-		VALUES (?, ?, ?, ?, ?)`,
-		report.StartTime, report.EndTime, target, report.Total, report.Alive,
+		INSERT INTO scans (start_time, end_time, target, total_hosts, scanned_hosts, alive_hosts, ports)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		start, end, record.Target, record.TotalHosts, record.ScannedHosts, record.AliveHosts, scanPorts,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("failed to insert scan: %w", err)
@@ -36,21 +48,19 @@ func (s *sqliteStore) SaveReport(target string, report *results.ScanReport) (int
 	}
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO devices (scan_id, ip, hostname, mac, open_ports, is_alive) 
+		INSERT INTO devices (scan_id, ip, hostname, mac, open_ports, is_alive)
 		VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return 0, fmt.Errorf("failed to prepare device stmt: %w", err)
 	}
 	defer stmt.Close()
 
-	for _, dev := range report.Devices {
-		portsJSON, err := json.Marshal(dev.OpenPorts)
+	for _, dev := range record.Devices {
+		openPorts, err := encodePorts(dev.OpenPorts)
 		if err != nil {
-			return 0, fmt.Errorf("failed to marshal ports: %w", err)
+			return 0, err
 		}
-
-		_, err = stmt.Exec(scanID, dev.IP, dev.Hostname, dev.MAC, string(portsJSON), dev.IsAlive)
-		if err != nil {
+		if _, err = stmt.Exec(scanID, dev.IP, dev.Hostname, dev.MAC, openPorts, dev.IsAlive); err != nil {
 			return 0, fmt.Errorf("failed to insert device: %w", err)
 		}
 	}
@@ -63,90 +73,123 @@ func (s *sqliteStore) SaveReport(target string, report *results.ScanReport) (int
 }
 
 func (s *sqliteStore) GetScans() ([]ScanSummary, error) {
-	rows, err := s.db.Query(`SELECT id, start_time, end_time, target, total_hosts, alive_hosts FROM scans ORDER BY id DESC`)
+	rows, err := s.db.Query(`SELECT ` + summaryColumns + ` FROM scans ORDER BY id DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query scans: %w", err)
 	}
 	defer rows.Close()
 
-	var summaries []ScanSummary
+	summaries := []ScanSummary{}
 	for rows.Next() {
-		var sm ScanSummary
-		var start, end time.Time
-		if err := rows.Scan(&sm.ID, &start, &end, &sm.Target, &sm.TotalHosts, &sm.AliveHosts); err != nil {
-			return nil, fmt.Errorf("failed to scan summary row: %w", err)
+		summary, err := readSummary(rows)
+		if err != nil {
+			return nil, err
 		}
-		sm.StartTime = start.Format(time.RFC3339)
-		sm.EndTime = end.Format(time.RFC3339)
-		summaries = append(summaries, sm)
+		summaries = append(summaries, summary)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("row iteration error: %w", err)
 	}
-
 	return summaries, nil
 }
 
-func (s *sqliteStore) GetReport(scanID int64) (*results.ScanReport, error) {
-	var start, end time.Time
-	var target string
-	var total, alive int
-
-	err := s.db.QueryRow(`SELECT start_time, end_time, target, total_hosts, alive_hosts FROM scans WHERE id = ?`, scanID).
-		Scan(&start, &end, &target, &total, &alive)
-	if err == sql.ErrNoRows {
+func (s *sqliteStore) GetScan(scanID int64) (*ScanRecord, error) {
+	summary, err := readSummary(s.db.QueryRow(`SELECT `+summaryColumns+` FROM scans WHERE id = ?`, scanID))
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("scan not found")
 	} else if err != nil {
-		return nil, fmt.Errorf("failed to query scan: %w", err)
+		return nil, err
 	}
 
-	report := &results.ScanReport{
-		SchemaVersion: "2.0.0",
-		StartTime:     start,
-		EndTime:       end,
-		Total:         total,
-		Alive:         alive,
-		Devices:       []results.DeviceInfo{},
+	devices, err := s.aliveDevices(scanID)
+	if err != nil {
+		return nil, err
 	}
+	return &ScanRecord{ScanSummary: summary, Devices: devices}, nil
+}
 
-	rows, err := s.db.Query(`SELECT ip, hostname, mac, open_ports, is_alive FROM devices WHERE scan_id = ?`, scanID)
+func (s *sqliteStore) PreviousScan(scanID int64) (*ScanRecord, error) {
+	var previousID int64
+	err := s.db.QueryRow(`
+		SELECT previous.id FROM scans AS previous
+		JOIN scans AS current ON current.id = ? AND previous.target = current.target
+		WHERE previous.id < current.id AND previous.scanned_hosts >= previous.total_hosts
+		ORDER BY previous.id DESC LIMIT 1`, scanID).Scan(&previousID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("failed to query previous scan: %w", err)
+	}
+	return s.GetScan(previousID)
+}
+
+func (s *sqliteStore) aliveDevices(scanID int64) ([]results.DeviceInfo, error) {
+	rows, err := s.db.Query(`SELECT ip, hostname, mac, open_ports FROM devices WHERE scan_id = ? AND is_alive`, scanID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query devices: %w", err)
 	}
 	defer rows.Close()
 
+	devices := []results.DeviceInfo{}
 	for rows.Next() {
-		var dev results.DeviceInfo
-		var portsJSON string
-		if err := rows.Scan(&dev.IP, &dev.Hostname, &dev.MAC, &portsJSON, &dev.IsAlive); err != nil {
+		dev := results.DeviceInfo{IsAlive: true}
+		var openPorts string
+		if err := rows.Scan(&dev.IP, &dev.Hostname, &dev.MAC, &openPorts); err != nil {
 			return nil, fmt.Errorf("failed to scan device: %w", err)
 		}
-
-		if portsJSON != "" && portsJSON != "null" {
-			if err := json.Unmarshal([]byte(portsJSON), &dev.OpenPorts); err != nil {
-				return nil, fmt.Errorf("failed to unmarshal ports: %w", err)
-			}
+		if dev.OpenPorts, err = decodePorts(openPorts); err != nil {
+			return nil, err
 		}
-
-		if dev.OpenPorts == nil {
-			dev.OpenPorts = []int{}
-		}
-
-		report.Devices = append(report.Devices, dev)
+		devices = append(devices, dev)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("device row iteration error: %w", err)
 	}
+	return devices, nil
+}
 
-	return report, nil
+type row interface {
+	Scan(dest ...any) error
+}
+
+func readSummary(r row) (ScanSummary, error) {
+	var summary ScanSummary
+	var start, end time.Time
+	var scanPorts string
+	err := r.Scan(&summary.ID, &start, &end, &summary.Target,
+		&summary.TotalHosts, &summary.ScannedHosts, &summary.AliveHosts, &scanPorts)
+	if err != nil {
+		return summary, fmt.Errorf("failed to read scan: %w", err)
+	}
+	summary.StartTime = start.Format(time.RFC3339)
+	summary.EndTime = end.Format(time.RFC3339)
+	summary.Ports, err = decodePorts(scanPorts)
+	return summary, err
+}
+
+func encodePorts(ports []int) (string, error) {
+	if ports == nil {
+		ports = []int{}
+	}
+	encoded, err := json.Marshal(ports)
+	if err != nil {
+		return "", fmt.Errorf("failed to encode ports: %w", err)
+	}
+	return string(encoded), nil
+}
+
+func decodePorts(encoded string) ([]int, error) {
+	ports := []int{}
+	if encoded == "" || encoded == "null" {
+		return ports, nil
+	}
+	if err := json.Unmarshal([]byte(encoded), &ports); err != nil {
+		return nil, fmt.Errorf("failed to decode ports: %w", err)
+	}
+	return ports, nil
 }
 
 func (s *sqliteStore) DeleteScan(scanID int64) error {
-	// Devices are deleted automatically due to ON DELETE CASCADE
-	// Make sure foreign_keys PRAGMA is enabled, but even if not, we can do it manually or just rely on the DB
-	// Let's enable PRAGMA foreign_keys = ON; just in case on init, or manually delete devices here for safety.
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

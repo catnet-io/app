@@ -1,148 +1,107 @@
+// Package diff finds what changed on a network between two scans of the same
+// target.
 package diff
 
 import (
-	"sort"
-	"strconv"
-	"strings"
+	"slices"
 
 	"github.com/catnet-io/engine/pkg/results"
+
+	"github.com/catnet-io/app/internal/inventory"
 )
 
-type HostStatus string
+// Status says how a host changed.
+type Status string
 
 const (
-	StatusNew       HostStatus = "NEW"
-	StatusLost      HostStatus = "LOST"
-	StatusChanged   HostStatus = "CHANGED"
-	StatusUnchanged HostStatus = "UNCHANGED"
+	StatusNew     Status = "new"
+	StatusGone    Status = "gone"
+	StatusChanged Status = "changed"
 )
 
-type HostDiff struct {
-	IP       string     `json:"ip"`
-	Hostname string     `json:"hostname"`
-	Status   HostStatus `json:"status"`
-	Details  string     `json:"details"`
+// Snapshot is what one scan saw.
+type Snapshot struct {
+	// Devices are the hosts that answered.
+	Devices []results.DeviceInfo
+	// Ports are the ports the scan tested. Empty means unknown.
+	Ports []int
+	// Complete is false when the scan stopped before testing every address.
+	Complete bool
 }
 
-// Compare analyzes two scan reports and returns a list of differences.
-func Compare(oldReport, newReport *results.ScanReport) []HostDiff {
-	var diffs []HostDiff
+// Change describes a host that is not the same in both scans.
+type Change struct {
+	Status Status              `json:"status"`
+	Host   inventory.Host      `json:"host"`
+	Opened []inventory.Service `json:"opened"`
+	Closed []inventory.Service `json:"closed"`
+}
 
-	oldMap := make(map[string]results.DeviceInfo)
-	if oldReport != nil {
-		for _, d := range oldReport.Devices {
-			oldMap[d.IP] = d
-		}
-	}
+// Compare lists what changed from before to after, in address order. It reports
+// only what both scans had the chance to see: a host missing from a scan that
+// was stopped is unknown, not gone, and a port that only one scan tested was
+// neither opened nor closed.
+func Compare(before, after Snapshot) []Change {
+	oldHosts := byIP(before.Devices)
+	newHosts := byIP(after.Devices)
+	changes := []Change{}
 
-	newMap := make(map[string]results.DeviceInfo)
-	if newReport != nil {
-		for _, d := range newReport.Devices {
-			newMap[d.IP] = d
-		}
-	}
-
-	// 1. Check for NEW and CHANGED/UNCHANGED devices
-	for ip, newDev := range newMap {
-		oldDev, exists := oldMap[ip]
-		if !exists {
-			diffs = append(diffs, HostDiff{
-				IP:       ip,
-				Hostname: newDev.Hostname,
-				Status:   StatusNew,
-				Details:  "Host came online",
-			})
+	for ip, device := range newHosts {
+		previous, existed := oldHosts[ip]
+		if !existed {
+			if before.Complete {
+				changes = append(changes, newChange(StatusNew, device, nil, nil))
+			}
 			continue
 		}
+		opened := missingFrom(previous.OpenPorts, device.OpenPorts, before.Ports)
+		closed := missingFrom(device.OpenPorts, previous.OpenPorts, after.Ports)
+		if len(opened)+len(closed) > 0 {
+			changes = append(changes, newChange(StatusChanged, device, opened, closed))
+		}
+	}
 
-		switch {
-		case !oldDev.IsAlive && newDev.IsAlive:
-			diffs = append(diffs, HostDiff{
-				IP:       ip,
-				Hostname: newDev.Hostname,
-				Status:   StatusNew,
-				Details:  "Host came online (was dead)",
-			})
-
-		case oldDev.IsAlive && !newDev.IsAlive:
-			// Handled in the LOST loop below
-
-		case !oldDev.IsAlive && !newDev.IsAlive:
-			// Both dead â€” no meaningful diff to report
-
-		default:
-			// Both alive â€” compare ports
-			changes := comparePorts(oldDev.OpenPorts, newDev.OpenPorts)
-			if len(changes) > 0 {
-				diffs = append(diffs, HostDiff{
-					IP:       ip,
-					Hostname: newDev.Hostname,
-					Status:   StatusChanged,
-					Details:  strings.Join(changes, "; "),
-				})
-			} else {
-				diffs = append(diffs, HostDiff{
-					IP:       ip,
-					Hostname: newDev.Hostname,
-					Status:   StatusUnchanged,
-					Details:  "No changes",
-				})
+	if after.Complete {
+		for ip, device := range oldHosts {
+			if _, exists := newHosts[ip]; !exists {
+				changes = append(changes, newChange(StatusGone, device, nil, nil))
 			}
 		}
 	}
 
-	// 2. Check for LOST devices
-	for ip, oldDev := range oldMap {
-		newDev, exists := newMap[ip]
-		if !exists || (oldDev.IsAlive && !newDev.IsAlive) {
-			diffs = append(diffs, HostDiff{
-				IP:       ip,
-				Hostname: oldDev.Hostname,
-				Status:   StatusLost,
-				Details:  "Host went offline",
-			})
-		}
-	}
-
-	// Sort by IP for consistent output
-	sort.Slice(diffs, func(i, j int) bool {
-		return diffs[i].IP < diffs[j].IP
+	slices.SortFunc(changes, func(a, b Change) int {
+		return inventory.CompareIPs(a.Host.IP, b.Host.IP)
 	})
-
-	return diffs
+	return changes
 }
 
-func comparePorts(oldPorts, newPorts []int) []string {
-	oldSet := make(map[int]bool)
-	for _, p := range oldPorts {
-		oldSet[p] = true
+func newChange(status Status, device results.DeviceInfo, opened, closed []int) Change {
+	return Change{
+		Status: status,
+		Host:   inventory.NewHost(device),
+		Opened: inventory.Services(opened),
+		Closed: inventory.Services(closed),
 	}
+}
 
-	newSet := make(map[int]bool)
-	for _, p := range newPorts {
-		newSet[p] = true
-	}
-
-	var changes []string
-	var opened []string
-	for p := range newSet {
-		if !oldSet[p] {
-			opened = append(opened, strconv.Itoa(p))
+func byIP(devices []results.DeviceInfo) map[string]results.DeviceInfo {
+	hosts := make(map[string]results.DeviceInfo, len(devices))
+	for _, device := range devices {
+		if device.IsAlive {
+			hosts[device.IP] = device
 		}
 	}
-	if len(opened) > 0 {
-		changes = append(changes, "Opened ports: "+strings.Join(opened, ", "))
-	}
+	return hosts
+}
 
-	var closed []string
-	for p := range oldSet {
-		if !newSet[p] {
-			closed = append(closed, strconv.Itoa(p))
+// missingFrom returns the ports of candidates that are not in ports, although
+// the scan that produced ports tested them.
+func missingFrom(ports, candidates, tested []int) []int {
+	var missing []int
+	for _, port := range candidates {
+		if !slices.Contains(ports, port) && slices.Contains(tested, port) {
+			missing = append(missing, port)
 		}
 	}
-	if len(closed) > 0 {
-		changes = append(changes, "Closed ports: "+strings.Join(closed, ", "))
-	}
-
-	return changes
+	return missing
 }
