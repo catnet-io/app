@@ -9,6 +9,7 @@ set -euo pipefail
 
 readonly TARGET=127.0.0.1
 readonly TEST_PORT=8080
+readonly SERVER_TIMEOUT_SECONDS=90
 readonly OPEN_SECONDS=15
 readonly SCAN_TIMEOUT_SECONDS=60
 
@@ -106,9 +107,20 @@ mkdir -p "$screenshots"
 
 python3 -m http.server --bind "$TARGET" "$TEST_PORT" >/dev/null 2>&1 &
 server=$!
+app=""
+trap 'kill $app "$server" 2>/dev/null || true' EXIT
+
+# On macOS, Python looks up the host name before it starts to listen, which can take many seconds.
+SECONDS=0
+until (: <"/dev/tcp/$TARGET/$TEST_PORT") 2>/dev/null; do
+  kill -0 "$server" 2>/dev/null || fail "the test server closed"
+  ((SECONDS < SERVER_TIMEOUT_SECONDS)) || fail "the test server did not open port $TEST_PORT"
+  sleep 1
+done
+echo "The test server opened port $TEST_PORT after $SECONDS s"
+
 "$executable" &
 app=$!
-trap 'kill "$app" "$server" 2>/dev/null || true' EXIT
 
 sleep "$OPEN_SECONDS"
 kill -0 "$app" 2>/dev/null || fail "the app closed"
