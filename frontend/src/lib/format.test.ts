@@ -21,6 +21,10 @@ test('duration', () => {
 });
 
 test('errors from Go and from JavaScript read the same', () => {
-  expect(errorText('invalid input')).toBe('Invalid input');
-  expect(errorText(new Error('invalid input'))).toBe('Invalid input');
+  expect(errorText('scan not found')).toBe('Scan not found');
+  expect(errorText(new Error('scan not found'))).toBe('Scan not found');
+});
+
+test('errors from the engine lose the repeated category', () => {
+  expect(errorText('invalid input: invalid IP format')).toBe('Invalid IP format');
 });

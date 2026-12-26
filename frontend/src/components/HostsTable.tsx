@@ -49,7 +49,7 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
   const focusable = Math.max(0, sorted.findIndex(host => host.ip === selectedIP));
 
   return (
-    <table className="hosts">
+    <table className={compact ? 'hosts compact' : 'hosts'}>
       <thead>
         <tr>
           {columns.map(({ key, label }) => (
@@ -80,7 +80,7 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
                 {status && <span className="change">{status === 'new' ? 'New' : 'Changed'}</span>}
               </td>
               <td><ServiceList services={host.services} /></td>
-              {!compact && <td>{host.vendor || <span className="none">Unknown</span>}</td>}
+              {!compact && <td className="vendor">{host.vendor || <span className="none">Unknown</span>}</td>}
               {!compact && <td className="mono">{host.mac || <span className="none">Unknown</span>}</td>}
             </tr>
           );

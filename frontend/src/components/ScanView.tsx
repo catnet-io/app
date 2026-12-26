@@ -62,7 +62,7 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
     <div className="scan">
       <div className="scan-title">
         <div>
-          <h1>{count(hosts.length, 'host')} on <span className="mono">{live?.target ?? details?.summary.target}</span></h1>
+          <h1>{hosts.length === 0 ? (live ? 'No hosts yet' : 'No hosts') : count(hosts.length, 'host')} on <span className="mono">{live?.target ?? details?.summary.target}</span></h1>
           <p>{live ? `${live.scanned.toLocaleString('en')} of ${count(live.total, 'address', 'addresses')} tested` : <Facts summary={details.summary} />}</p>
         </div>
         {details && (

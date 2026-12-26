@@ -9,14 +9,9 @@ addresses, and export the results as JSON or CSV.
 
 **[Website](https://catnet-io.github.io/)** · **[Documentation](https://catnet-io.github.io/docs/app/)** · **[Download](https://github.com/catnet-io/app/releases/latest)**
 
-![The scanner view with five hosts found on a lab network](docs/screenshots/scanner.webp)
+![A scan of a lab network: eleven hosts with their services, and the details of one of them](docs/screenshots/scan.webp)
 
-*The version in development. In 0.5.0, the published one, the logo is different and there is no side
-menu.*
-
-> [!NOTE]
-> The app receives only maintenance while development focuses on the
-> [command line](https://github.com/catnet-io/catnet).
+*The version in development. The published one, 0.5.0, has the previous interface.*
 
 > [!IMPORTANT]
 > Scan only the hosts and networks you are explicitly authorized to test.
@@ -35,25 +30,31 @@ The files are not signed and have no published checksums.
 
 ## Use
 
-1. Type a range, such as `192.168.1.0/24`, or select the magnifying glass to fill in your own network.
-2. Select **Start**.
-3. Select a column heading to sort the hosts, or **Export** to save them.
+These steps are for the version in development:
 
-### In development
+1. Choose one of your networks, or type a target: a network (`192.168.1.0/24`), a range
+   (`192.168.1.10-50`), or one address.
+2. Choose the ports to test: quick, common, or your own list. Then select **Scan**.
+3. Select a host to see its details, open its web pages, or check it again.
 
-Already in `develop`, for the next release:
+| View | What it shows |
+|---|---|
+| **Hosts** | Every host that answered, with its name, services, vendor, and MAC address |
+| **Services** | Each open service and the hosts that offer it |
+| **Changes** | What is new, gone, or different since the previous complete scan of the same target |
 
-- **History:** each scan is saved on your computer, in a SQLite database.
-- **Comparison:** see what changed between two scans.
-- **Vendor column:** the manufacturer, when the MAC address identifies it.
+A "!" marks a **sensitive** service, such as Telnet, remote desktop, or a database. It means "check who
+can reach this", not that there is a vulnerability. Service names come from the port number.
+
+Scans stay on your computer, in a SQLite database. Export any of them as CSV or JSON.
 
 ## Development
 
-You need Go 1.26, [Bun](https://bun.sh), and the [Wails](https://wails.io) command line in the version
+You need Go 1.26 or later, [Bun](https://bun.sh), and the [Wails](https://wails.io) command line in the version
 used by `go.mod`:
 
 ```bash
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
 ```
 
 On Debian and Ubuntu, also run `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev`.
@@ -62,14 +63,15 @@ On Debian and Ubuntu, also run `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-
 wails dev                     # run with live reload
 wails build                   # build into build/bin/
 go test ./...                 # run after a build, which creates the frontend files
+cd frontend && bun test       # tests of the interface
 ```
 
-On Linux, add `-tags webkit2_41` to both `wails` commands. Wails 2.12.0 does not build the app with Go
-1.27. If that is your version, set `GOTOOLCHAIN=go1.26.5`.
+On Linux, add `-tags webkit2_41` to both `wails` commands.
 
 | Where | What |
 |---|---|
 | `handlers/` | Functions that the interface calls |
+| `internal/inventory/` | Service names, vendors, and sensitive ports |
 | `internal/store/`, `internal/diff/` | Scan history and comparison |
 | `frontend/src/` | Interface, in React and TypeScript |
 

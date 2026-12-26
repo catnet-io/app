@@ -31,8 +31,11 @@ export function duration(startISO: string, endISO: string): string {
   return `${minutes} min ${seconds % 60} s`;
 }
 
-/** Wails rejects with a string, JavaScript with an Error. */
+/**
+ * Wails rejects with a string, JavaScript with an Error. The engine starts
+ * some messages with a category that repeats what follows.
+ */
 export function errorText(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = (error instanceof Error ? error.message : String(error)).replace(/^invalid input: /, '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

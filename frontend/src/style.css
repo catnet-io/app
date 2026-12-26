@@ -151,7 +151,7 @@ th button { display: inline-flex; align-items: center; gap: 3px; min-height: 28p
 th[aria-sort] button { color: var(--ink); }
 td { height: 42px; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
 th:first-child, td:first-child { padding-left: 24px; }
-td.mono { white-space: nowrap; }
+td.mono, .vendor { white-space: nowrap; }
 .address { font-weight: 600; }
 .hosts tbody tr { cursor: pointer; }
 .hosts tbody tr:hover { background: var(--side); }
@@ -171,7 +171,7 @@ td.mono { white-space: nowrap; }
 .reason { font-size: 13px; }
 .service-name { width: 40%; }
 .host-count { display: block; color: var(--ink-soft); font-size: 13px; }
-.host-links { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.host-links { margin-left: -2px; display: flex; flex-wrap: wrap; gap: 0 14px; }
 
 /* Host panel */
 aside { width: 330px; flex: none; overflow-y: auto; padding: 14px 16px 24px 20px; border-left: 1px solid var(--line); background: var(--side); }
@@ -197,8 +197,12 @@ dialog p { margin: 8px 0 20px; color: var(--ink-soft); }
 dialog .actions { justify-content: flex-end; }
 
 @media (max-width: 1080px) {
+  .app { grid-template-columns: 184px minmax(0, 1fr); }
+  .brand { width: 184px; }
   .search { width: 180px; }
-  aside { width: 300px; }
+  aside { width: 280px; }
+  .hosts.compact .name { max-width: 130px; }
+  .hosts.compact .own { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
