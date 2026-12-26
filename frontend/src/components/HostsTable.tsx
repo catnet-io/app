@@ -33,12 +33,12 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
 
   const sortBy = (key: SortKey) => { setSort(current => ({ key, descending: current.key === key && !current.descending })); };
 
-  const onKeyDown = (event: KeyboardEvent, index: number) => {
+  const onKeyDown = (event: KeyboardEvent, host: inventory.Host, index: number) => {
     const step = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
     const next = sorted.find((_, position) => position === index + step);
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onSelect(sorted[index].ip);
+      onSelect(host.ip);
     } else if (step && next) {
       event.preventDefault();
       onSelect(next.ip);
@@ -72,7 +72,7 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
               tabIndex={index === focusable ? 0 : -1}
               aria-selected={host.ip === selectedIP}
               onClick={() => { onSelect(host.ip); }}
-              onKeyDown={event => { onKeyDown(event, index); }}
+              onKeyDown={event => { onKeyDown(event, host, index); }}
             >
               <td className="mono address">{host.ip}</td>
               <td className="name" title={host.hostname}>
