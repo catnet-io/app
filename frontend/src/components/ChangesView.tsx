@@ -32,7 +32,7 @@ export function ChangesView({ changes, comparedTo, summary, onShowHost }: Props)
                 <td className="mono address">
                   {change.status === 'gone'
                     ? change.host.ip
-                    : <button className="link" onClick={() => onShowHost(change.host.ip)}>{change.host.ip}</button>}
+                    : <button className="link" onClick={() => { onShowHost(change.host.ip); }}>{change.host.ip}</button>}
                 </td>
                 <td>{change.host.hostname || <span className="none">No name</span>}</td>
                 <td>{describe(change)}</td>

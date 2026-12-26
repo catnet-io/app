@@ -65,7 +65,7 @@ function Services({ ip, services }: { ip: string; services: inventory.Service[] 
           <li key={service.port}>
             <span className="mono">{service.port}</span>
             <strong>{serviceLabel(service)}</strong>
-            {address && <button className="link" onClick={() => BrowserOpenURL(address)}>Open <ExternalLink size={13} /></button>}
+            {address && <button className="link" onClick={() => { BrowserOpenURL(address); }}>Open <ExternalLink size={13} /></button>}
             {service.port === 22 && <CopyButton text={`ssh ${ip}`} label="Copy command" />}
             {service.sensitive && <p className="reason"><b aria-hidden="true">!</b> {service.sensitive}</p>}
           </li>
@@ -90,7 +90,7 @@ function CopyButton({ text, label, ariaLabel }: { text: string; label?: string; 
   const copy = async () => {
     if (!await ClipboardSetText(text)) return;
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    setTimeout(() => { setCopied(false); }, 1500);
   };
   const Icon = copied ? Check : Copy;
   return (

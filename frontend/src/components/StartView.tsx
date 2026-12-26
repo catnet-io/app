@@ -15,7 +15,7 @@ export function StartView({ networks, target, onPick }: Props) {
           <p>This computer is connected to:</p>
           <div className="networks">
             {networks.map(network => (
-              <button key={`${network.interface} ${network.cidr}`} aria-pressed={network.cidr === target} onClick={() => onPick(network.cidr)}>
+              <button key={`${network.interface} ${network.cidr}`} aria-pressed={network.cidr === target} onClick={() => { onPick(network.cidr); }}>
                 <strong>{network.cidr}</strong>
                 <span>{network.interface}</span>
                 <span>Your address: {network.ip}</span>

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,7 +63,7 @@ func TestWrite(t *testing.T) {
 	if _, err := write(path, ".csv", []byte("second")); err != nil {
 		t.Errorf("the dialog already confirmed that this file can be replaced: %v", err)
 	}
-	if data, _ := os.ReadFile(path); string(data) != "second" {
+	if data, _ := fs.ReadFile(os.DirFS(dir), "scan.csv"); string(data) != "second" {
 		t.Errorf("file has %q", data)
 	}
 

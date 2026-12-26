@@ -36,7 +36,7 @@ export function History({ scans, live, openID, showingLive, showingStart, onOpen
           <section key={name}>
             <h2>{name}</h2>
             {dayScans.map(scan => (
-              <button key={scan.id} className="entry" aria-current={scan.id === openID || undefined} onClick={() => onOpen(scan.id)}>
+              <button key={scan.id} className="entry" aria-current={scan.id === openID || undefined} onClick={() => { onOpen(scan.id); }}>
                 <strong title={scan.target}>{scan.target}</strong>
                 <span>{time(scan.start_time)}, {count(scan.alive_hosts, 'host')}{scan.scanned_hosts < scan.total_hosts && ', stopped'}</span>
               </button>

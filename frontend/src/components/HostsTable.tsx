@@ -31,10 +31,10 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
 
   if (hosts.length === 0) return <p className="empty">{empty}</p>;
 
-  const sortBy = (key: SortKey) => setSort(current => ({ key, descending: current.key === key && !current.descending }));
+  const sortBy = (key: SortKey) => { setSort(current => ({ key, descending: current.key === key && !current.descending })); };
 
   const onKeyDown = (event: KeyboardEvent, index: number) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const step = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onSelect(sorted[index].ip);
@@ -54,7 +54,7 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
         <tr>
           {columns.map(({ key, label }) => (
             <th key={key} aria-sort={sort.key !== key ? undefined : sort.descending ? 'descending' : 'ascending'}>
-              <button onClick={() => sortBy(key)}>
+              <button onClick={() => { sortBy(key); }}>
                 {label}
                 {sort.key === key && (sort.descending ? <ChevronDown size={14} /> : <ChevronUp size={14} />)}
               </button>
@@ -70,8 +70,8 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
               key={host.ip}
               tabIndex={index === focusable ? 0 : -1}
               aria-selected={host.ip === selectedIP}
-              onClick={() => onSelect(host.ip)}
-              onKeyDown={event => onKeyDown(event, index)}
+              onClick={() => { onSelect(host.ip); }}
+              onKeyDown={event => { onKeyDown(event, index); }}
             >
               <td className="mono address">{host.ip}</td>
               <td className="name" title={host.hostname}>

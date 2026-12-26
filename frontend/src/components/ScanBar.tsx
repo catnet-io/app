@@ -51,7 +51,7 @@ export function ScanBar({ target, onTargetChange, portLists, live, onStart, onSt
       portsError = errorText(error);
     }
   } else {
-    ports = portLists[choice];
+    ports = choice === 'quick' ? portLists.quick : portLists.common;
   }
 
   const checked = check.target === target && target.trim() !== '';
@@ -82,7 +82,7 @@ export function ScanBar({ target, onTargetChange, portLists, live, onStart, onSt
           <input
             id="target"
             value={target}
-            onChange={event => onTargetChange(event.target.value)}
+            onChange={event => { onTargetChange(event.target.value); }}
             disabled={live !== null}
             placeholder="192.168.1.0/24"
             spellCheck={false}
@@ -96,7 +96,7 @@ export function ScanBar({ target, onTargetChange, portLists, live, onStart, onSt
         </div>
         <label className="sr-only" htmlFor="ports">Ports</label>
         <div className="ports">
-          <select id="ports" value={choice} onChange={event => choose(event.target.value as PortChoice)} disabled={live !== null}>
+          <select id="ports" value={choice} onChange={event => { choose(event.target.value as PortChoice); }} disabled={live !== null}>
             <option value="quick">Quick, {count(portLists.quick.length, 'port')}</option>
             <option value="common">Common, {count(portLists.common.length, 'port')}</option>
             <option value="custom">Custom ports</option>
@@ -107,7 +107,7 @@ export function ScanBar({ target, onTargetChange, portLists, live, onStart, onSt
           <input
             className={`custom-ports ${custom && portsError ? 'invalid' : ''}`}
             value={custom}
-            onChange={event => setCustom(event.target.value)}
+            onChange={event => { setCustom(event.target.value); }}
             disabled={live !== null}
             placeholder="22, 80, 8000-8100"
             aria-label="Custom ports"

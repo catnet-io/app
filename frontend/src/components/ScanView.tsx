@@ -36,7 +36,7 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement;
+      const typing = event.target instanceof Element && event.target.matches('input, select');
       if (event.key === '/' && !typing) {
         event.preventDefault();
         searchBox.current?.focus();
@@ -44,7 +44,7 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
       if (event.key === 'Escape' && !deleteDialog.current?.open) setSelectedIP(null);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => { window.removeEventListener('keydown', onKeyDown); };
   }, []);
 
   const showHost = (ip: string) => {
@@ -67,8 +67,8 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
         </div>
         {details && (
           <div className="actions">
-            <button onClick={() => onExport('csv')}>Export CSV</button>
-            <button onClick={() => onExport('json')}>Export JSON</button>
+            <button onClick={() => { onExport('csv'); }}>Export CSV</button>
+            <button onClick={() => { onExport('json'); }}>Export JSON</button>
             {onDelete && (
               <button className="icon" aria-label="Delete scan" title="Delete scan" onClick={() => deleteDialog.current?.showModal()}>
                 <Trash2 size={16} />
@@ -81,7 +81,7 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
       <div className="toolbar">
         <div role="tablist" aria-label="Results">
           {tabs.map(({ id, label, count: total }) => (
-            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => { setTab(id); }}>
               {label} <span>{total}</span>
             </button>
           ))}
@@ -89,7 +89,7 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
         {tab !== 'changes' && (
           <>
             {sensitiveCount > 0 && (
-              <button className="sensitive-filter" aria-pressed={onlySensitive} onClick={() => setOnlySensitive(!onlySensitive)}>
+              <button className="sensitive-filter" aria-pressed={onlySensitive} onClick={() => { setOnlySensitive(!onlySensitive); }}>
                 <span aria-hidden="true">!</span> {count(sensitiveCount, 'host')} with sensitive services
               </button>
             )}
@@ -99,7 +99,7 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
                 ref={searchBox}
                 type="search"
                 value={search}
-                onChange={event => setSearch(event.target.value)}
+                onChange={event => { setSearch(event.target.value); }}
                 placeholder="Name, address, service, vendor"
                 aria-label="Filter results"
                 spellCheck={false}
@@ -127,7 +127,7 @@ export function ScanView({ ownIPs, live, details, onExport, onDelete }: Props) {
             <ChangesView changes={changes} comparedTo={comparedTo} summary={details.summary} onShowHost={showHost} />
           )}
         </div>
-        {tab === 'hosts' && selected && <HostPanel key={selected.ip} host={selected} onClose={() => setSelectedIP(null)} />}
+        {tab === 'hosts' && selected && <HostPanel key={selected.ip} host={selected} onClose={() => { setSelectedIP(null); }} />}
       </div>
 
       {onDelete && (

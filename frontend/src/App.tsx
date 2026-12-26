@@ -33,7 +33,7 @@ export default function App() {
   const [view, setView] = useState<View>('start');
   const [message, setMessage] = useState<Message | null>(null);
 
-  const fail = useCallback((error: unknown) => setMessage({ kind: 'error', text: errorText(error) }), []);
+  const fail = useCallback((error: unknown) => { setMessage({ kind: 'error', text: errorText(error) }); }, []);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -53,13 +53,13 @@ export default function App() {
   }, [refreshHistory, fail]);
 
   useEffect(() => {
-    const update = (change: (scan: LiveScan) => LiveScan) => setLive(scan => scan && change(scan));
+    const update = (change: (scan: LiveScan) => LiveScan) => { setLive(scan => scan && change(scan)); };
     const unsubscribe = [
-      EventsOn('scan_host', (host: inventory.Host) => update(scan => ({ ...scan, hosts: [...scan.hosts, host] }))),
-      EventsOn('scan_progress', (scanned: number) => update(scan => ({ ...scan, scanned }))),
-      EventsOn('scan_warning', (text: string) => setMessage({ kind: 'info', text: errorText(text) })),
+      EventsOn('scan_host', (host: inventory.Host) => { update(scan => ({ ...scan, hosts: [...scan.hosts, host] })); }),
+      EventsOn('scan_progress', (scanned: number) => { update(scan => ({ ...scan, scanned })); }),
+      EventsOn('scan_warning', (text: string) => { setMessage({ kind: 'info', text: errorText(text) }); }),
     ];
-    return () => unsubscribe.forEach(off => off());
+    return () => { unsubscribe.forEach(off => { off(); }); };
   }, []);
 
   const start = async (request: ScanRequest) => {
@@ -132,14 +132,14 @@ export default function App() {
         showingLive={view === 'live'}
         showingStart={view === 'start'}
         onOpen={id => { void open(id); }}
-        onOpenLive={() => setView('live')}
-        onNew={() => setView('start')}
+        onOpenLive={() => { setView('live'); }}
+        onNew={() => { setView('start'); }}
       />
       <main>
         {message && (
           <div className={`message ${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>
             <span>{message.text}</span>
-            <button className="icon" aria-label="Dismiss message" onClick={() => setMessage(null)}><X size={16} /></button>
+            <button className="icon" aria-label="Dismiss message" onClick={() => { setMessage(null); }}><X size={16} /></button>
           </div>
         )}
         {view === 'start' && <StartView networks={networks} target={target} onPick={setTarget} />}
