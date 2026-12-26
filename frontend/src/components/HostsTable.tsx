@@ -35,12 +35,13 @@ export function HostsTable({ hosts, changes, ownIPs, compact, selectedIP, onSele
 
   const onKeyDown = (event: KeyboardEvent, index: number) => {
     const step = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
+    const next = sorted.find((_, position) => position === index + step);
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onSelect(sorted[index].ip);
-    } else if (step && sorted[index + step]) {
+    } else if (step && next) {
       event.preventDefault();
-      onSelect(sorted[index + step].ip);
+      onSelect(next.ip);
       (body.current?.rows[index + step] as HTMLElement | undefined)?.focus();
     }
   };
