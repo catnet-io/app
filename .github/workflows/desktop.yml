@@ -65,14 +65,13 @@ jobs:
         env:
           EXECUTABLE: ${{ matrix.executable }}
         run: |
-          ls -R build/bin | head -20
           if [ "$RUNNER_OS" = Linux ]; then
             export DISPLAY=:99
             Xvfb :99 -screen 0 1280x800x24 &
             sleep 2
             openbox &
           fi
-          python3 scripts/smoke_test.py "$EXECUTABLE" screenshots
+          scripts/smoke-test.sh "$EXECUTABLE" screenshots
 
       - name: Keep the screenshots
         if: always()
