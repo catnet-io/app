@@ -87,6 +87,7 @@ export function ScanBar({ target, onTargetChange, portLists, live, onStart, onSt
             placeholder="192.168.1.0/24"
             spellCheck={false}
             autoComplete="off"
+            autoFocus
             aria-invalid={targetError !== ''}
             aria-describedby="target-note"
           />

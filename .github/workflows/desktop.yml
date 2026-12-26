@@ -1,0 +1,84 @@
+name: Desktop
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Build and scan on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            executable: build/bin/catnet-app
+          - os: windows-latest
+            executable: build/bin/catnet-app.exe
+          # The arm64 runners are often cancelled for lack of capacity.
+          - os: macos-15-intel
+            executable: build/bin/CatNet.app/Contents/MacOS/catnet-app
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev xvfb openbox xdotool imagemagick
+
+      - name: Build
+        run: |
+          # The CLI must match the library version in go.mod.
+          go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+          wails build -tags webkit2_41
+
+      - name: Test
+        run: go test ./...
+
+      - name: Open the app and scan this computer
+        env:
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          ls -R build/bin | head -20
+          if [ "$RUNNER_OS" = Linux ]; then
+            export DISPLAY=:99
+            Xvfb :99 -screen 0 1280x800x24 &
+            sleep 2
+            openbox &
+          fi
+          python3 scripts/smoke_test.py "$EXECUTABLE" screenshots
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: screenshots
+          if-no-files-found: ignore
+          retention-days: 14
